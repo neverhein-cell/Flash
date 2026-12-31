@@ -1,4 +1,42 @@
 {
   "version": 1,
-  "entries": []
+  "entries": [
+    {
+      "id": "haunted-house",
+      "name": "Haunted House",
+      "subtitle": "",
+      "category": "app",
+      "tags": [],
+      "status": "published",
+      "featured": false,
+      "icon": "https://raw.githubusercontent.com/neverhein-cell/Flash/main/assets/uploads/mybwc5zl-Screenshot-2026-12-31-212746.png",
+      "screenshots": [
+        "https://raw.githubusercontent.com/neverhein-cell/Flash/main/assets/uploads/mybwc8m4-Screenshot-2026-12-31-212913.png",
+        "https://raw.githubusercontent.com/neverhein-cell/Flash/main/assets/uploads/mybwcbnu-Screenshot-2026-12-31-213024.png"
+      ],
+      "description": "",
+      "developer": "",
+      "developerVerified": false,
+      "rating": 0,
+      "requirements": "",
+      "sourceUrl": "",
+      "sha256": "",
+      "scanStatus": "",
+      "scanDate": "",
+      "downloads": 0,
+      "updatedAt": "2026-12-31T18:28:56.965Z",
+      "android": {
+        "version": "",
+        "size": "",
+        "downloadUrl": "https://github.com/neverhein-cell/Flash/releases/download/flash-store-files/haunted-house-escape-together.apk",
+        "fileName": ""
+      },
+      "windows": {
+        "version": "",
+        "size": "",
+        "downloadUrl": "https://github.com/neverhein-cell/Flash/releases/download/flash-store-files/Haunted.House.Windows.zip",
+        "fileName": ""
+      }
+    }
+  ]
 }

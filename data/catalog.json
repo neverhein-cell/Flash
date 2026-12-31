@@ -5,7 +5,7 @@
       "id": "haunted-house",
       "name": "Haunted House",
       "subtitle": "",
-      "category": "app",
+      "category": "game",
       "tags": [],
       "status": "published",
       "featured": false,
@@ -24,7 +24,7 @@
       "scanStatus": "",
       "scanDate": "",
       "downloads": 0,
-      "updatedAt": "2026-12-31T18:28:56.965Z",
+      "updatedAt": "2026-12-31T18:30:48.072Z",
       "android": {
         "version": "",
         "size": "",

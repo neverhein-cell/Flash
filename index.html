@@ -171,6 +171,10 @@ footer{margin-top:64px;padding:52px 24px 42px;color:var(--muted);font-size:14px;
 .footer-note{margin-top:18px;font-size:12.5px;color:#9d8f71}
 .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(20px);background:var(--card2);border:1px solid var(--gold2);color:var(--text);padding:12px 22px;border-radius:999px;opacity:0;pointer-events:none;transition:.25s;z-index:99;box-shadow:0 14px 34px rgba(0,0,0,.55);max-width:92vw;text-align:center}
 .toast.show{opacity:1;transform:translateX(-50%)}
+.dlpanel{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);width:min(520px,92vw);background:var(--card2);border:1px solid var(--gold2);border-radius:16px;padding:16px 18px;z-index:98;box-shadow:0 18px 44px rgba(0,0,0,.6)}
+.dlpanel .t{font-weight:700;color:var(--gold3);margin-bottom:6px;word-break:break-all}
+.dlpanel .s{font-size:13px;color:var(--muted);margin:6px 0 10px}
+.partsnote{font-size:13px;color:var(--gold3);margin-top:6px}
 .panel{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:var(--radius);padding:22px;margin-top:22px}
 .panel h2{font-family:Georgia,serif;color:var(--gold3);margin:0 0 6px;font-size:23px}
 .panel h3{color:var(--gold3);margin:22px 0 10px;font-size:16px}
@@ -202,7 +206,7 @@ progress{width:100%;height:12px;accent-color:var(--gold)}
 <script>
 "use strict";
 /* Flash Store — GitHub Pages edition. Storefront is public; the owner area
-   lives at #/admin and talks only to api.github.com / uploads.github.com. */
+   lives at #/admin and talks only to api.github.com (chunked file upload) and raw.githubusercontent.com (downloads). */
 var FALLBACK = {"version":1,"entries":[]};
 var CATS = {app:"Apps", game:"Games", vpn:"VPN"};
 var state = {
@@ -236,8 +240,71 @@ var ICONS = {
   star:'<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z"/></svg>',
   check:'<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="m4 12.5 5 5L20 6.5"/></svg>'
 };
-function platOf(e,p){ return (e && e[p]) || {version:"",size:"",downloadUrl:"",fileName:""}; }
-function hasPlatform(e,p){ var d=platOf(e,p); return !!(d.downloadUrl||d.version||d.size||d.fileName); }
+function platOf(e,p){ return (e && e[p]) || {version:"",size:"",downloadUrl:"",fileName:"",downloadParts:[]}; }
+function partUrls(d){ return (d&&Array.isArray(d.downloadParts)?d.downloadParts:[]).map(safeUrl).filter(Boolean); }
+function hasParts(e,p){ return partUrls(platOf(e,p)).length>0; }
+function hasPlatform(e,p){ var d=platOf(e,p); return !!(d.downloadUrl||partUrls(d).length||d.version||d.size||d.fileName); }
+function fmtBytes(bytes){ bytes=Number(bytes)||0; if(bytes>=1073741824) return (bytes/1073741824).toFixed(2)+" GB"; if(bytes>=1048576) return (bytes/1048576).toFixed(bytes>=104857600?0:1)+" MB"; if(bytes>=1024) return Math.round(bytes/1024)+" KB"; return bytes+" B"; }
+function dlButtonHtml(e,plat,label,primary){
+  var d=platOf(e,plat), url=safeUrl(d.downloadUrl);
+  if(partUrls(d).length) return '<button class="btn'+(primary?" primary":"")+'" data-dlparts="'+esc(e.id)+'" data-dlplat="'+plat+'">'+ICONS.dl+label+'</button>';
+  if(url) return '<a class="btn'+(primary?" primary":"")+'" href="'+esc(url)+'" download>'+ICONS.dl+label+'</a>';
+  return '<button class="btn'+(primary?" primary":"")+'" disabled>'+ICONS.dl+'Coming soon</button>';
+}
+var dlState=null;
+function downloadParts(entry,plat){
+  var d=platOf(entry,plat), urls=partUrls(d);
+  if(!urls.length){ toast("Download not available yet"); return; }
+  if(dlState){ toast("A download is already running"); return; }
+  var total=Number(d.fileSize)||0, done=0, started=Date.now(), buffers=new Array(urls.length);
+  var ctrl=(typeof AbortController!=="undefined")?new AbortController():null;
+  dlState={ctrl:ctrl};
+  var panel=document.createElement("div"); panel.className="dlpanel"; panel.id="dlPanel";
+  panel.innerHTML='<div class="t">Downloading '+esc(d.fileName||entry.name)+'</div><progress max="100" value="0"></progress><div class="s">Starting\u2026</div><button class="btn small" id="dlCancel">Cancel</button>';
+  document.body.appendChild(panel);
+  var bar=panel.querySelector("progress"), info=panel.querySelector(".s");
+  panel.querySelector("#dlCancel").onclick=function(){ if(ctrl) ctrl.abort(); };
+  function progress(){
+    var pct=total?Math.min(100,done/total*100):0, secs=(Date.now()-started)/1000, speed=secs>0.3?done/secs:0;
+    bar.value=pct;
+    info.textContent=fmtBytes(done)+(total?" / "+fmtBytes(total):"")+(total?" \u00b7 "+Math.round(pct)+"%":"")+(speed?" \u00b7 "+fmtBytes(speed)+"/s":"")+(speed&&total&&done<total?" \u00b7 about "+Math.ceil((total-done)/speed)+"s left":"");
+  }
+  function fetchPart(i,tries){
+    var counted=0;
+    return fetch(urls[i],ctrl?{signal:ctrl.signal}:{}).then(function(r){
+      if(!r.ok) throw new Error("Part "+(i+1)+" failed ("+r.status+")");
+      if(!r.body||!r.body.getReader) return r.arrayBuffer().then(function(b){ counted=b.byteLength; done+=counted; progress(); return b; });
+      var reader=r.body.getReader(), chunks=[], len=0;
+      function pump(){ return reader.read().then(function(res){
+        if(res.done){ var out=new Uint8Array(len),off=0; chunks.forEach(function(c){out.set(c,off);off+=c.length;}); return out.buffer; }
+        chunks.push(res.value); len+=res.value.length; counted+=res.value.length; done+=res.value.length; progress(); return pump();
+      }); }
+      return pump();
+    }).catch(function(err){
+      done-=counted; progress();
+      if(err&&err.name==="AbortError") throw err;
+      if(tries<3){ return new Promise(function(res){setTimeout(res,800*tries);}).then(function(){ return fetchPart(i,tries+1); }); }
+      throw err;
+    });
+  }
+  var next=0;
+  function worker(){ if(next>=urls.length) return Promise.resolve(); var i=next++;
+    return fetchPart(i,1).then(function(b){ buffers[i]=b; return worker(); }); }
+  var workers=[]; for(var w=0;w<Math.min(4,urls.length);w++) workers.push(worker());
+  Promise.all(workers).then(function(){
+    var size=buffers.reduce(function(a,b){return a+b.byteLength;},0);
+    if(total&&size!==total) throw new Error("Downloaded size does not match ("+fmtBytes(size)+" of "+fmtBytes(total)+"). Please try again.");
+    var blob=new Blob(buffers,{type:"application/octet-stream"}), a=document.createElement("a");
+    a.href=URL.createObjectURL(blob); a.download=String(d.fileName||"download").replace(/[\\/:*?"<>|]/g,"-");
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); },60000);
+    info.textContent="Done \u2014 "+fmtBytes(size)+" saved."; bar.value=100;
+    setTimeout(function(){ panel.remove(); },3500);
+  }).catch(function(err){
+    info.textContent=(err&&err.name==="AbortError")?"Download cancelled.":("Download failed: "+err.message);
+    setTimeout(function(){ panel.remove(); },5000);
+  }).then(function(){ dlState=null; });
+}
 function published(){ return (state.catalog.entries||[]).filter(function(e){ return e && e.status!=="draft"; }); }
 function visibleEntries(){
   var q=state.query.trim().toLowerCase();
@@ -260,15 +327,13 @@ function iconHtml(e){
 }
 function dlLabel(){ return state.platform==="android" ? "Download APK" : "Download EXE/ZIP"; }
 function cardHtml(e,isNew){
-  var d=platOf(e,state.platform), url=safeUrl(d.downloadUrl);
+  var d=platOf(e,state.platform);
   var meta=[];
   if(d.version) meta.push("v"+esc(d.version));
   if(d.size) meta.push(esc(d.size));
   if(e.rating) meta.push(ICONS.star+" "+esc(e.rating));
   if(isNew && fmtDate(e.updatedAt||e.createdAt)) meta.push(esc(fmtDate(e.updatedAt||e.createdAt)));
-  var dl = url
-    ? '<a class="btn primary" href="'+esc(url)+'" download>'+ICONS.dl+dlLabel()+'</a>'
-    : '<button class="btn primary" disabled>'+ICONS.dl+'Coming soon</button>';
+  var dl = dlButtonHtml(e,state.platform,dlLabel(),true);
   return '<article class="card"><div class="head">'+iconHtml(e)+'<div><h3>'+esc(e.name)+'</h3>'
     + (e.subtitle?'<div class="subtitle">'+esc(e.subtitle)+'</div>':'')+'</div></div>'
     + '<div class="badges">'+(isNew?'<span class="badge free">New</span>':'')+'<span class="badge free">Free</span><span class="badge">'+(state.platform==="android"?"APK":"EXE/ZIP")+'</span><span class="badge">'+esc(CATS[e.category]||e.category)+'</span></div>'
@@ -418,6 +483,10 @@ function renderStore(){
   wireStore();
 }
 function wireStore(){
+  document.querySelectorAll("[data-dlparts]").forEach(function(b){ b.onclick=function(){
+    var e=published().filter(function(x){return x.id===b.getAttribute("data-dlparts");})[0];
+    if(e) downloadParts(e,b.getAttribute("data-dlplat"));
+  }; });
   document.querySelectorAll("[data-plat]").forEach(function(b){ b.onclick=function(){ state.platform=b.getAttribute("data-plat"); try{localStorage.setItem("fs-platform",state.platform);}catch(e){} route(); }; });
   document.querySelectorAll("[data-cat]").forEach(function(b){ b.onclick=function(){ state.category=b.getAttribute("data-cat"); renderStore(); }; });
   document.querySelectorAll("[data-tag]").forEach(function(b){ b.onclick=function(){ state.tag=b.getAttribute("data-tag"); renderStore(); }; });
@@ -445,11 +514,9 @@ function renderDetail(id){
   var e=published().filter(function(x){return x.id===id;})[0];
   if(!e){ document.getElementById("app").innerHTML=headerHtml()+'<div class="wrap"><a class="backlink" href="#/">'+ICONS.back+'Back to store</a><div class="empty" style="margin-top:24px"><div class="big">Not found</div>This download is not available.</div>'+footerHtml()+'</div>'; wireStore(); return; }
   var d=platOf(e,state.platform), other=state.platform==="android"?"windows":"android", od=platOf(e,other);
-  var url=safeUrl(d.downloadUrl), ourl=safeUrl(od.downloadUrl);
   var actions='';
-  actions += url ? '<a class="btn primary" href="'+esc(url)+'" download>'+ICONS.dl+dlLabel()+' — Free</a>'
-                 : '<button class="btn primary" disabled>'+ICONS.dl+dlLabel()+' — Coming soon</button>';
-  if(ourl) actions += '<a class="btn" href="'+esc(ourl)+'" download>'+ICONS.dl+(other==="android"?"Android APK":"Windows EXE/ZIP")+'</a>';
+  actions += dlButtonHtml(e,state.platform,dlLabel()+' — Free',true);
+  if(safeUrl(od.downloadUrl)||partUrls(od).length) actions += dlButtonHtml(e,other,other==="android"?"Android APK":"Windows EXE/ZIP",false);
   actions += '<button class="btn" id="shareBtn">'+ICONS.share+'Share</button><button class="btn" id="copyBtn">Copy link</button>';
   var shots=(e.screenshots||[]).map(safeUrl).filter(Boolean);
   var info=[];
@@ -518,7 +585,7 @@ function blankEntry(){
   return {id:"",name:"",subtitle:"",category:"app",tags:[],status:"published",featured:false,icon:"",screenshots:[],
     description:"",developer:"",developerVerified:false,rating:0,requirements:"",sourceUrl:"",sha256:"",
     scanStatus:"",scanDate:"",downloads:0,updatedAt:new Date().toISOString(),
-    android:{version:"",size:"",downloadUrl:"",fileName:""},windows:{version:"",size:"",downloadUrl:"",fileName:""}};
+    android:{version:"",size:"",downloadUrl:"",fileName:"",downloadParts:[],fileSize:0},windows:{version:"",size:"",downloadUrl:"",fileName:"",downloadParts:[],fileSize:0}};
 }
 function slugify(s){ return String(s||"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"")||("entry-"+Date.now()); }
 function adminMsg(kind,text){ var m=document.getElementById("adminMsg"); if(m){ m.className="msg "+kind; m.textContent=text; } }
@@ -635,7 +702,7 @@ function renderAdmin(){
     + '<span style="flex:1"></span><a class="btn small" href="#/">View store</a></div></header>'
     + '<div class="wrap"><div class="panel"><h2>Connect to GitHub</h2>'
     + '<p>Use a <strong>fine-grained token</strong> for <strong>only this repository</strong>, with <strong>Contents: Read and write</strong> permission and an expiration date. '
-    + 'The token is kept only in this tab (sessionStorage), is never committed, and is sent only to api.github.com / uploads.github.com. Never share it.</p>'
+    + 'The token is kept only in this tab (sessionStorage), is never committed, and is sent only to api.github.com. Never share it.</p>'
     + '<div class="fgrid">'
     + '<div class="field"><label>GitHub owner (username)</label><input id="ghOwner" value="'+esc(gh.owner)+'" autocomplete="off"></div>'
     + '<div class="field"><label>Repository</label><input id="ghRepo" value="'+esc(gh.repo)+'" autocomplete="off"></div>'
@@ -715,7 +782,7 @@ function renderAdminBody(){
   body.querySelectorAll("[data-edit]").forEach(function(b){ b.onclick=function(){ openEntryForm(b.getAttribute("data-edit")); }; });
   body.querySelectorAll("[data-del]").forEach(function(b){ b.onclick=function(){
     var id=b.getAttribute("data-del"), e=gh.catalog.entries.filter(function(x){return x.id===id;})[0];
-    if(confirm("Delete \""+(e?e.name:id)+"\" from the catalog? This takes effect when you Save. Uploaded release files are not deleted.")){
+    if(confirm("Delete \""+(e?e.name:id)+"\" from the catalog? This takes effect when you Save. Uploaded files are not deleted.")){
       gh.catalog.entries=gh.catalog.entries.filter(function(x){return x.id!==id;});
       gh.dirty=true; if(gh.editingId===id) gh.editingId=null;
       renderAdminBody(); adminMsg("info","Entry deleted locally. Press Save catalog to GitHub to publish.");
@@ -738,6 +805,7 @@ function openEntryForm(id){
   renderEntryForm();
   var f=document.getElementById("entryForm"); if(f) f.scrollIntoView({behavior:"smooth"});
 }
+function partsNote(d){ var n=partUrls(d).length; return n?("\u2713 Uploaded file ready: "+esc(d.fileName||"file")+(d.fileSize?" ("+fmtBytes(d.fileSize)+")":"")+" — no download link needed."):""; }
 function renderEntryForm(){
   var e=gh._formEntry, host=document.getElementById("entryForm"); if(!host||!e) return;
   var a=platOf(e,"android"), w=platOf(e,"windows");
@@ -767,12 +835,12 @@ function renderEntryForm(){
     + '<div class="field"><label>Upload screenshots</label><div class="uprow"><input type="file" id="shotFiles" accept="image/*" multiple><button class="btn small" id="shotUp">Upload screenshots</button></div></div>'
     + '<h3>Android · APK</h3><div class="fgrid">'
     + field("fAVersion","APK version",a.version)+field("fASize","APK size (e.g. 85 MB)",a.size)
-    + field("fAUrl","APK download URL",a.downloadUrl)+field("fAFile","APK file name",a.fileName)
-    + '</div><div class="field"><label>Upload APK file (GitHub Release asset, 200 MB+ supported)</label><div class="uprow"><input type="file" id="apkFile" accept=".apk"><button class="btn small" id="apkUp">Upload APK</button></div></div>'
+    + field("fAUrl","APK download URL (optional — not needed if you upload the file below)",a.downloadUrl)+field("fAFile","APK file name",a.fileName)
+    + '</div><div class="field"><label>Upload APK file directly (200 MB+ supported, no link needed)</label><div class="uprow"><input type="file" id="apkFile" accept=".apk"><button class="btn small" id="apkUp">Upload APK</button></div><div class="partsnote" id="apkPartsNote">'+partsNote(a)+'</div></div>'
     + '<h3>Windows · EXE/ZIP</h3><div class="fgrid">'
     + field("fWVersion","EXE/ZIP version",w.version)+field("fWSize","EXE/ZIP size (e.g. 106 MB)",w.size)
-    + field("fWUrl","EXE/ZIP download URL",w.downloadUrl)+field("fWFile","EXE/ZIP file name",w.fileName)
-    + '</div><div class="field"><label>Upload EXE/ZIP file (GitHub Release asset, 200 MB+ supported)</label><div class="uprow"><input type="file" id="winFile" accept=".exe,.zip"><button class="btn small" id="winUp">Upload EXE/ZIP</button></div></div>'
+    + field("fWUrl","EXE/ZIP download URL (optional — not needed if you upload the file below)",w.downloadUrl)+field("fWFile","EXE/ZIP file name",w.fileName)
+    + '</div><div class="field"><label>Upload EXE/ZIP file directly (200 MB+ supported, no link needed)</label><div class="uprow"><input type="file" id="winFile" accept=".exe,.zip"><button class="btn small" id="winUp">Upload EXE/ZIP</button></div><div class="partsnote" id="winPartsNote">'+partsNote(w)+'</div></div>'
     + '<div id="upBox"></div>'
     + '<div class="rowbtns" style="margin-top:8px"><button class="btn primary" id="applyBtn" style="flex:none">'+(gh.editingId?"Apply changes":"Add to catalog")+'</button>'
     + '<button class="btn" id="cancelBtn">Cancel</button></div>'
@@ -781,8 +849,8 @@ function renderEntryForm(){
   document.getElementById("applyBtn").onclick=applyEntryForm;
   document.getElementById("iconUp").onclick=function(){ uploadImages("iconFile",false); };
   document.getElementById("shotUp").onclick=function(){ uploadImages("shotFiles",true); };
-  document.getElementById("apkUp").onclick=function(){ uploadReleaseAsset("apkFile","android"); };
-  document.getElementById("winUp").onclick=function(){ uploadReleaseAsset("winFile","windows"); };
+  document.getElementById("apkUp").onclick=function(){ uploadChunkedFile("apkFile","android"); };
+  document.getElementById("winUp").onclick=function(){ uploadChunkedFile("winFile","windows"); };
 }
 function val(id){ var el=document.getElementById(id); return el?el.value.trim():""; }
 function applyEntryForm(){
@@ -797,9 +865,10 @@ function applyEntryForm(){
   e.developerVerified=document.getElementById("fVerified").checked;
   e.description=val("fDesc"); e.icon=safeUrl(val("fIcon"));
   e.screenshots=val("fShots").split("\n").map(function(s){return safeUrl(s.trim());}).filter(Boolean);
-  e.android={version:val("fAVersion"),size:val("fASize"),downloadUrl:safeUrl(val("fAUrl")),fileName:val("fAFile")};
-  e.windows={version:val("fWVersion"),size:val("fWSize"),downloadUrl:safeUrl(val("fWUrl")),fileName:val("fWFile")};
-  if(!hasPlatform(e,"android")&&!hasPlatform(e,"windows")){ adminMsg("err","Fill at least one platform (Android APK or Windows EXE/ZIP): version, size or download URL."); return; }
+  var oldA=platOf(e,"android"), oldW=platOf(e,"windows");
+  e.android={version:val("fAVersion"),size:val("fASize"),downloadUrl:safeUrl(val("fAUrl")),fileName:val("fAFile"),downloadParts:partUrls(oldA),fileSize:Number(oldA.fileSize)||0};
+  e.windows={version:val("fWVersion"),size:val("fWSize"),downloadUrl:safeUrl(val("fWUrl")),fileName:val("fWFile"),downloadParts:partUrls(oldW),fileSize:Number(oldW.fileSize)||0};
+  if(!hasPlatform(e,"android")&&!hasPlatform(e,"windows")){ adminMsg("err","Fill at least one platform (Android APK or Windows EXE/ZIP): upload a file or add a download URL."); return; }
   e.updatedAt=new Date().toISOString();
   if(gh.editingId){
     var i=gh.catalog.entries.findIndex(function(x){return x.id===gh.editingId;});
@@ -867,57 +936,84 @@ function uploadImages(inputId,isShots){
     adminMsg("ok","Image(s) uploaded to assets/uploads/. Apply the entry, then Save catalog to GitHub.");
   }).catch(function(err){ upProgress("Upload failed: "+err.message,null); adminMsg("err","Image upload failed: "+err.message); });
 }
-function ensureRelease(){
-  return ghApi(repoPath()+"/releases/tags/flash-store-files").catch(function(err){
-    if(err.status!==404) throw err;
-    return ghApi(repoPath()+"/releases",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({tag_name:"flash-store-files",name:"Flash Store files",body:"Download files for Flash Store entries.",draft:false,prerelease:false})});
-  });
+/* Direct APK/EXE/ZIP upload. The file is split into 4 MiB parts; each part
+   becomes a git blob via api.github.com, then one tree + one commit adds all
+   parts under files/<unique-id>/part-000... The entry stores the raw part
+   URLs (downloadParts); the storefront reassembles them on Download.
+   No link pasting is needed. downloadUrl stays as an optional alternative. */
+var PART_SIZE=4*1024*1024;
+function b64OfBuffer(buf){
+  var bytes=new Uint8Array(buf), bin="";
+  for(var i=0;i<bytes.length;i+=32768){ bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+32768)); }
+  return btoa(bin);
 }
-function uploadReleaseAsset(inputId,platform){
+function uploadChunkedFile(inputId,platform){
   var input=document.getElementById(inputId), file=input&&input.files&&input.files[0];
   if(!file){ adminMsg("err","Choose a file first."); return; }
-  upProgress("Preparing release for "+file.name+" ("+fmtSize(file.size)+")…",0);
-  ensureRelease().then(function(rel){
-    var base="https://uploads.github.com"+repoPath()+"/releases/"+rel.id+"/assets";
-    function attempt(name){
-      return new Promise(function(resolve,reject){
-        var xhr=new XMLHttpRequest();
-        xhr.open("POST",base+"?name="+encodeURIComponent(name));
-        xhr.setRequestHeader("Authorization","Bearer "+gh.token);
-        xhr.setRequestHeader("Accept","application/vnd.github+json");
-        xhr.setRequestHeader("Content-Type",file.type||"application/octet-stream");
-        xhr.upload.onprogress=function(ev){ if(ev.lengthComputable) upProgress("Uploading "+name+" ("+fmtSize(file.size)+")",ev.loaded/ev.total*100); };
-        xhr.onload=function(){
-          var data=null; try{ data=JSON.parse(xhr.responseText); }catch(e){}
-          if(xhr.status>=200&&xhr.status<300) resolve(data);
-          else { var err=new Error((data&&data.message)||("Upload error "+xhr.status)); err.status=xhr.status; reject(err); }
-        };
-        xhr.onerror=function(){ reject(new Error("Network error during upload. Check your connection and try again.")); };
-        xhr.send(file);
+  if(!gh.owner||!gh.repo||!gh.token){ adminMsg("err","Connect to GitHub first."); return; }
+  var btn=document.getElementById(platform==="android"?"apkUp":"winUp"); if(btn) btn.disabled=true;
+  var totalParts=Math.max(1,Math.ceil(file.size/PART_SIZE));
+  var rand=""; try{ var rb=new Uint8Array(6); crypto.getRandomValues(rb); rb.forEach(function(b){rand+=("0"+b.toString(16)).slice(-2);}); }catch(e){ rand=Math.random().toString(36).slice(2,10); }
+  var baseName=file.name.replace(/\.[^.]*$/,"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,40)||"file";
+  var dir="files/"+baseName+"-"+Date.now().toString(36)+"-"+rand;
+  var partPaths=[], blobs=new Array(totalParts), doneBytes=0;
+  for(var i=0;i<totalParts;i++) partPaths.push(dir+"/part-"+("000"+i).slice(-3));
+  upProgress("Uploading "+file.name+" ("+fmtSize(file.size)+", "+totalParts+" part"+(totalParts>1?"s":"")+")\u2026",0);
+  function uploadPart(idx,tries){
+    var start=idx*PART_SIZE, slice=file.slice(start,Math.min(file.size,start+PART_SIZE));
+    return slice.arrayBuffer().then(function(buf){
+      return ghApi(repoPath()+"/git/blobs",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({content:b64OfBuffer(buf),encoding:"base64"})});
+    }).then(function(blob){
+      blobs[idx]=blob.sha; doneBytes+=slice.size;
+      upProgress("Uploading "+file.name+" \u2014 part "+(idx+1)+" of "+totalParts,file.size?doneBytes/file.size*100:100);
+    }).catch(function(err){
+      if(tries<3) return new Promise(function(res){setTimeout(res,1000*tries);}).then(function(){ return uploadPart(idx,tries+1); });
+      throw new Error("Part "+(idx+1)+" of "+totalParts+" failed: "+err.message);
+    });
+  }
+  var next=0;
+  function worker(){ if(next>=totalParts) return Promise.resolve(); var idx=next++;
+    return uploadPart(idx,1).then(worker); }
+  var workers=[]; for(var w=0;w<Math.min(3,totalParts);w++) workers.push(worker());
+  function commitParts(attempt){
+    return ghApi(repoPath()+"/git/ref/heads/"+encodeURIComponent(gh.branch)).then(function(ref){
+      return ghApi(repoPath()+"/git/commits/"+ref.object.sha).then(function(head){
+        return ghApi(repoPath()+"/git/trees",{method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({base_tree:head.tree.sha,tree:partPaths.map(function(path,i){
+            return {path:path,mode:"100644",type:"blob",sha:blobs[i]}; })})}).then(function(tree){
+          return ghApi(repoPath()+"/git/commits",{method:"POST",headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({message:"Upload "+file.name+" (Flash Store)",tree:tree.sha,parents:[ref.object.sha]})});
+        }).then(function(commit){
+          return ghApi(repoPath()+"/git/refs/heads/"+encodeURIComponent(gh.branch),
+            {method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({sha:commit.sha,force:false})});
+        });
       });
-    }
-    return attempt(file.name).catch(function(err){
-      if(err.status===422){
-        var dot=file.name.lastIndexOf(".");
-        var stamped=(dot>0?file.name.slice(0,dot):file.name)+"-"+Date.now().toString(36)+(dot>0?file.name.slice(dot):"");
-        upProgress("A file with that name exists. Retrying as "+stamped+"…",0);
-        return attempt(stamped);
-      }
+    }).catch(function(err){
+      if(attempt<3&&(err.status===422||err.status===409))
+        return new Promise(function(res){setTimeout(res,1200*attempt);}).then(function(){ return commitParts(attempt+1); });
       throw err;
     });
-  }).then(function(asset){
-    var url=asset.browser_download_url;
-    if(platform==="android"){ document.getElementById("fAUrl").value=url; document.getElementById("fAFile").value=asset.name;
-      if(!val("fASize")) document.getElementById("fASize").value=fmtSize(file.size); }
-    else { document.getElementById("fWUrl").value=url; document.getElementById("fWFile").value=asset.name;
-      if(!val("fWSize")) document.getElementById("fWSize").value=fmtSize(file.size); }
-    upProgress("Upload complete: "+asset.name+". Apply the entry, then Save catalog.",100);
-    adminMsg("ok","File uploaded to GitHub Release. Download URL filled in — Apply, then Save catalog to GitHub.");
+  }
+  Promise.all(workers).then(function(){
+    upProgress("Finishing upload of "+file.name+"\u2026",100);
+    return commitParts(1);
+  }).then(function(){
+    var urls=partPaths.map(function(path){
+      return "https://raw.githubusercontent.com/"+gh.owner+"/"+gh.repo+"/"+gh.branch.split("/").map(encodeURIComponent).join("/")+"/"+path; });
+    var d=platOf(gh._formEntry,platform);
+    d.downloadParts=urls; d.fileSize=file.size; d.fileName=file.name; d.size=fmtSize(file.size);
+    gh._formEntry[platform]=d;
+    if(platform==="android"){ document.getElementById("fAFile").value=file.name; document.getElementById("fASize").value=fmtSize(file.size);
+      document.getElementById("apkPartsNote").textContent="\u2713 Uploaded file ready: "+file.name+" ("+fmtSize(file.size)+") \u2014 no download link needed."; }
+    else { document.getElementById("fWFile").value=file.name; document.getElementById("fWSize").value=fmtSize(file.size);
+      document.getElementById("winPartsNote").textContent="\u2713 Uploaded file ready: "+file.name+" ("+fmtSize(file.size)+") \u2014 no download link needed."; }
+    upProgress("Upload complete: "+file.name+" ("+fmtSize(file.size)+"). Apply the entry, then Save catalog.",100);
+    adminMsg("ok","File uploaded directly \u2014 no link needed. Apply the entry, then Save catalog to GitHub.");
   }).catch(function(err){
     upProgress("Upload failed: "+err.message,null);
     adminMsg("err","Upload failed: "+err.message+(err.status===403||err.status===401?" Check the token has Contents: Read and write for this repository.":""));
-  });
+  }).then(function(){ if(btn) btn.disabled=false; });
 }
 
 /* ---------------- Router & catalog load ---------------- */

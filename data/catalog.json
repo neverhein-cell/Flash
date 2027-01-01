@@ -46,8 +46,11 @@
       "tags": [],
       "status": "published",
       "featured": false,
-      "icon": "",
-      "screenshots": [],
+      "icon": "https://raw.githubusercontent.com/neverhein-cell/Flash/main/assets/uploads/myd54r14-flash-vpn-icon-512.png",
+      "screenshots": [
+        "https://raw.githubusercontent.com/neverhein-cell/Flash/main/assets/uploads/myd558uv-Screenshot-2027-01-01-213810.png",
+        "https://raw.githubusercontent.com/neverhein-cell/Flash/main/assets/uploads/myd55b0w-Screenshot-2027-01-01-213712.png"
+      ],
       "description": "",
       "developer": "",
       "developerVerified": false,
@@ -58,14 +61,17 @@
       "scanStatus": "",
       "scanDate": "2027-01-01",
       "downloads": 0,
-      "updatedAt": "2027-01-01T15:19:59.505Z",
+      "updatedAt": "2027-01-01T15:25:51.377Z",
       "android": {
         "version": "1.1",
-        "size": "",
+        "size": "7 MB",
         "downloadUrl": "",
-        "fileName": "",
-        "downloadParts": [],
-        "fileSize": 0
+        "fileName": "Flash-VPN-Android.apk",
+        "downloadParts": [
+          "https://raw.githubusercontent.com/neverhein-cell/Flash/main/files/flash-vpn-android-1-myd55q9c-e1b396c3a01e/part-000",
+          "https://raw.githubusercontent.com/neverhein-cell/Flash/main/files/flash-vpn-android-1-myd55q9c-e1b396c3a01e/part-001"
+        ],
+        "fileSize": 7084296
       },
       "windows": {
         "version": "",

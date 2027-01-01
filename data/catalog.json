@@ -37,6 +37,44 @@
         "downloadUrl": "https://github.com/neverhein-cell/Flash/releases/download/flash-store-files/Haunted.House.Windows.zip",
         "fileName": ""
       }
+    },
+    {
+      "id": "flash-vpn",
+      "name": "Flash vpn",
+      "subtitle": "",
+      "category": "vpn",
+      "tags": [],
+      "status": "published",
+      "featured": false,
+      "icon": "",
+      "screenshots": [],
+      "description": "",
+      "developer": "",
+      "developerVerified": false,
+      "rating": 4.7,
+      "requirements": "",
+      "sourceUrl": "",
+      "sha256": "",
+      "scanStatus": "",
+      "scanDate": "2027-01-01",
+      "downloads": 0,
+      "updatedAt": "2027-01-01T15:16:32.715Z",
+      "android": {
+        "version": "1.1",
+        "size": "",
+        "downloadUrl": "",
+        "fileName": "",
+        "downloadParts": [],
+        "fileSize": 0
+      },
+      "windows": {
+        "version": "",
+        "size": "",
+        "downloadUrl": "",
+        "fileName": "",
+        "downloadParts": [],
+        "fileSize": 0
+      }
     }
   ]
 }
